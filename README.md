@@ -505,7 +505,9 @@ An earlier 0.1.0/0.0.9 package does not contain this management-authentication A
 | `POST` | `/rest/v1/orchestrate/auth/logout` | Revoke the session token and clear its cookie |
 | `GET` | `/rest/v1/orchestrate/auth/check` | Check if auth is required, token validity, and registration availability |
 | `GET` | `/rest/v1/orchestrate/auth/users` | List all users (PostgreSQL/MySQL mode only) |
-| `DELETE` | `/rest/v1/orchestrate/auth/users/{username}` | Delete a user (admin cannot be deleted) |
+| `DELETE` | `/rest/v1/orchestrate/auth/users/{username}` | Delete a user and their Portal plugin preferences (admin cannot be deleted) |
+| `GET` | `/rest/v1/orchestrate/auth/plugins` | Portal plugins the signed-in account has switched off (`stored` is false until it saves a list) |
+| `PUT` | `/rest/v1/orchestrate/auth/plugins` | Replace that list: `{"disabled_plugins": [...]}` |
 
 ## Configuration
 

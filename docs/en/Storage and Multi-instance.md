@@ -1,6 +1,6 @@
 # Storage and multi-instance orchestration
 
-The selected `persistence_mode=file|postgresql|mysql` now covers PreFlows, solution-package records/links, sandbox reports/templates and durable run documents/events, in addition to PSOPs and execution history. Built-in templates remain read-only resources. Original PDFs remain temporary parsing inputs.
+The selected `persistence_mode=file|postgresql|mysql` now covers PreFlows, solution-package records/links, sandbox reports/templates, durable run documents/events and per-account Portal plugin preferences, in addition to PSOPs and execution history. Built-in templates remain read-only resources. Original PDFs remain temporary parsing inputs.
 SQL account sessions are shared opaque tokens: only their digests persist. Password changes and account deletion fence in-flight logins and invalidate existing sessions across replicas. File-mode authentication remains single-process.
 
 ## Migration and deployment

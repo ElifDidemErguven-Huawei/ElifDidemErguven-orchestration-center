@@ -23,7 +23,7 @@ import pathlib
 import time
 import uuid
 from functools import partial
-from typing import Optional, List, Any, Dict
+from typing import Annotated, Optional, List, Any, Dict
 
 import anyio
 import httpx
@@ -41,7 +41,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from google.protobuf.json_format import Parse, MessageToDict
 from loguru import logger
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from starlette import status
 from starlette.datastructures import UploadFile as FormUploadFile
 from starlette.responses import Response
@@ -103,6 +103,15 @@ from orchestrate.server.auth import (
     extract_token,
     set_session_cookie,
     clear_session_cookie,
+    require_session_identity,
+    SessionIdentity,
+)
+from orchestrate.server.account_preferences import (
+    MAX_DISABLED_PLUGINS,
+    MAX_PLUGIN_ID_LENGTH,
+    delete_account_preferences,
+    load_disabled_plugins,
+    save_disabled_plugins,
 )
 
 solution_package_manager = SolutionPackageManager()
@@ -381,11 +390,53 @@ async def delete_user_endpoint(username: str, _: Any = Depends(require_admin)):
     if username == "admin":
         raise HTTPException(status_code=403, detail="Cannot delete admin user")
     from database.utils.user_store import delete_user
+    # The user's Portal plugin preferences go first: if removing them fails,
+    # the user is kept and the request can be retried, so no list outlives
+    # the account it belongs to (#236).
+    documents = current_context().documents
+    await anyio.to_thread.run_sync(lambda: delete_account_preferences(documents, username))
     if delete_user(username):
         get_session_store().revoke_user(username)
         logger.info(f"User deleted: {username}")
         return ok(message=f"User '{username}' deleted")
     raise HTTPException(status_code=404, detail="User not found")
+
+
+# A plugin ID as the Portal reports it; any printable text, no control characters.
+PluginId = Annotated[str, StringConstraints(min_length=1, max_length=MAX_PLUGIN_ID_LENGTH,
+                                            pattern=r"^[^\x00-\x1f\x7f]+$")]
+
+
+class PluginPreferencesRequest(BaseModel):
+    disabled_plugins: list[PluginId] = Field(..., max_length=MAX_DISABLED_PLUGINS,
+                                             description="IDs of the plugins this account has switched off")
+
+
+def _session_account(request: Request) -> SessionIdentity:
+    """The signed-in account. The auth middleware is not the only check."""
+    return require_session_identity(request)
+
+
+@router.get("/auth/plugins")
+async def get_plugin_preferences(identity: SessionIdentity = Depends(_session_account)):
+    """The Portal plugins this account has switched off (#236).
+
+    ``stored`` is False until the account saves a list; the Portal then adopts
+    the browser's own list once.
+    """
+    documents = current_context().documents
+    data = await anyio.to_thread.run_sync(lambda: load_disabled_plugins(documents, identity))
+    return ok(data=data)
+
+
+@router.put("/auth/plugins")
+async def put_plugin_preferences(request: PluginPreferencesRequest,
+                                 identity: SessionIdentity = Depends(_session_account)):
+    """Replace the Portal plugins this account has switched off (#236)."""
+    documents = current_context().documents
+    data = await anyio.to_thread.run_sync(
+        lambda: save_disabled_plugins(documents, identity, request.disabled_plugins))
+    return ok(data=data, message="Plugin preferences saved")
 
 
 class ChangePasswordRequest(BaseModel):

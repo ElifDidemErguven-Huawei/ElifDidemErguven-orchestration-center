@@ -388,7 +388,9 @@ HTTP 与 HTTPS 默认采用同样的账号认证。服务端 `verify_client=fals
 | `POST` | `/rest/v1/orchestrate/auth/logout` | 撤销会话令牌并清除其 Cookie |
 | `GET` | `/rest/v1/orchestrate/auth/check` | 检查认证状态、令牌有效性及注册可用性 |
 | `GET` | `/rest/v1/orchestrate/auth/users` | 列出所有用户（仅 PostgreSQL/MySQL 模式） |
-| `DELETE` | `/rest/v1/orchestrate/auth/users/{username}` | 删除用户（admin 不可删除） |
+| `DELETE` | `/rest/v1/orchestrate/auth/users/{username}` | 删除用户及其 Portal 插件偏好（admin 不可删除） |
+| `GET` | `/rest/v1/orchestrate/auth/plugins` | 当前登录账号停用的 Portal 插件（保存过列表前 `stored` 为 false） |
+| `PUT` | `/rest/v1/orchestrate/auth/plugins` | 替换该列表：`{"disabled_plugins": [...]}` |
 
 
 ## 配置速查

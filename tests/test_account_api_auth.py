@@ -12,17 +12,19 @@ from orchestrate.server.access_password import hash_access_password
 from orchestrate.server import account_api, auth, frontend_support_server as server, middleware
 from orchestrate.server.external_auth import external_auth_mode
 from orchestrate.server.gateway_policy import BROWSER_GATEWAY_HEADER
+from orchestrate.persistence.documents import FileDocuments
 from orchestrate.persistence.errors import StorageUnavailableError
 
 CREDENTIALS = {"username": "admin", "password": "AccountUser9!"}
 
 
 @pytest.fixture
-def accounts(monkeypatch):
+def accounts(monkeypatch, tmp_path):
     conf = {"ip": "0.0.0.0", "enable_https": "false", "persistence_mode": "file",
             "access_password": hash_access_password(CREDENTIALS["password"]),
             "access_token_ttl": "60"}
-    context = SimpleNamespace(has_users=False)
+    # Deleting a user also removes that user's Portal plugin preferences (#236).
+    context = SimpleNamespace(has_users=False, documents=FileDocuments(tmp_path))
     monkeypatch.delenv("TESTING", raising=False)
     monkeypatch.setattr(auth, "get_conf", lambda: conf)
     monkeypatch.setattr(server, "get_conf", lambda: conf)

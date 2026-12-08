@@ -763,3 +763,88 @@ def test_sql_documents_now_reads_server_time(sql_documents):
     value = store.now()
     assert isinstance(value, float)
     assert abs(value - time.time()) < 60
+
+
+
+def _check_plugin_preferences_round_trip(documents):
+    from orchestrate.server import account_preferences as prefs
+    from orchestrate.server.auth import SessionIdentity
+
+    alice = SessionIdentity("alice", "user", subject_id="generation-1")
+    assert prefs.load_disabled_plugins(documents, alice) == {"disabled_plugins": [], "stored": False}
+    prefs.save_disabled_plugins(documents, alice, ["skill-center", "插件", "skill-center"])
+    assert prefs.load_disabled_plugins(documents, alice) == {"disabled_plugins": ["skill-center", "插件"], "stored": True}
+    prefs.save_disabled_plugins(documents, alice, [])
+    assert prefs.load_disabled_plugins(documents, alice) == {"disabled_plugins": [], "stored": True}
+    assert prefs.delete_account_preferences(documents, "alice") is True
+    assert prefs.load_disabled_plugins(documents, alice) == {"disabled_plugins": [], "stored": False}
+    assert prefs.delete_account_preferences(documents, "alice") is False
+
+
+def _check_recreated_account_starts_without_preferences(documents):
+    from database.utils.user_store import _hash_password_bcrypt, _CURRENT_PASSWORD_SCHEME
+    from orchestrate.server import account_preferences as prefs
+    from orchestrate.server.sql_sessions import shared_store
+
+    provider = documents.provider
+
+    def add_alice(create_table=False):
+        conn = provider.connection()
+        try:
+            with conn.cursor() as cur:
+                if create_table:
+                    cur.execute(
+                        "CREATE TABLE users (username VARCHAR(64) PRIMARY KEY,password_hash VARCHAR(128),"
+                        "salt VARCHAR(64),role VARCHAR(16),must_change_password BOOLEAN,password_scheme VARCHAR(16))"
+                    )
+                cur.execute(
+                    "INSERT INTO users VALUES(%s,%s,%s,%s,%s,%s)",
+                    ("alice", _hash_password_bcrypt("FirstPassword9!"), "", "user", False, _CURRENT_PASSWORD_SCHEME),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+    store = shared_store(provider)
+
+    def signed_in():
+        account = store.authenticate("alice", "FirstPassword9!")
+        token, _ = store.create("alice", "user", credential_snapshot=account["_auth_snapshot"])
+        return store.identity(token)
+
+    add_alice(create_table=True)
+    first = signed_in()
+    assert first.subject_id
+    prefs.save_disabled_plugins(documents, first, ["skill-center"])
+    assert prefs.load_disabled_plugins(documents, signed_in())["stored"] is True  # a second browser
+    assert store.delete_account("alice")
+    add_alice()
+    again = signed_in()
+    assert again.subject_id != first.subject_id
+    assert prefs.load_disabled_plugins(documents, again) == {"disabled_plugins": [], "stored": False}
+
+
+def test_account_plugin_preferences_round_trip_and_delete(documents):
+    """#236 on every backend: saved, replaced, non-ASCII kept, removed with the user."""
+    _check_plugin_preferences_round_trip(documents)
+
+
+def test_sql_account_plugin_preferences_round_trip_and_delete(sql_documents):
+    _check_plugin_preferences_round_trip(sql_documents)
+
+
+def test_recreated_sql_account_does_not_inherit_plugin_preferences(documents):
+    """A deleted and re-created username gets a new generation, so it starts without the old list."""
+    if isinstance(documents, FileDocuments):
+        pytest.skip("Real SQL identity contract")
+    _check_recreated_account_starts_without_preferences(documents)
+
+
+def test_sql_recreated_account_does_not_inherit_plugin_preferences(tmp_path, monkeypatch):
+    """The same contract on the SQLite harness, so it runs without a database server."""
+    from orchestrate.server import auth
+
+    monkeypatch.setattr(auth, "get_conf", lambda: {"access_token_ttl": "60"})
+    provider = _SqliteProvider(tmp_path / "accounts.sqlite")
+    provider._lock = threading.RLock()  # the shared session store serializes on it
+    _check_recreated_account_starts_without_preferences(SqlDocuments(provider))
